@@ -1,0 +1,163 @@
+import itertools
+
+# ==========================================
+# 1. Unification & Substitution Helpers
+# ==========================================
+def is_variable(x):
+    return isinstance(x, str) and x.islower()
+
+def is_compound(x):
+    return isinstance(x, (tuple, list)) and len(x) > 0
+
+def unify(x, y, theta=None):
+    if theta is None:
+        theta = {}
+    if theta is None:
+        return None
+    elif x == y:
+        return theta
+    elif is_variable(x):
+        return unify_var(x, y, theta)
+    elif is_variable(y):
+        return unify_var(y, x, theta)
+    elif is_compound(x) and is_compound(y):
+        if x[0] != y[0] or len(x) != len(y):
+            return None
+        for arg_x, arg_y in zip(x[1:], y[1:]):
+            theta = unify(arg_x, arg_y, theta)
+            if theta is None:
+                return None
+        return theta
+    return None
+
+def unify_var(var, x, theta):
+    if var in theta:
+        return unify(theta[var], x, theta)
+    elif x in theta:
+        return unify(var, theta[x], theta)
+    elif occur_check(var, x, theta):
+        return None
+    else:
+        new_theta = theta.copy()
+        new_theta[var] = x
+        return new_theta
+
+def occur_check(var, x, theta):
+    if var == x:
+        return True
+    elif is_variable(x) and x in theta:
+        return occur_check(var, theta[x], theta)
+    elif is_compound(x):
+        return any(occur_check(var, arg, theta) for arg in x[1:])
+    return False
+
+def subst(theta, expr):
+    """Applies a substitution dictionary theta to an expression."""
+    if is_variable(expr):
+        return subst(theta, theta[expr]) if expr in theta else expr
+    elif is_compound(expr):
+        return tuple([expr[0]] + [subst(theta, arg) for arg in expr[1:]])
+    return expr
+
+# ==========================================
+# 2. Forward Chaining Engine (FOL-FC-ASK)
+# ==========================================
+def standardize_variables(rule, counter):
+    """Renames variables in a rule (e.g., 'x' -> 'x_1') to prevent name collisions."""
+    premises, conclusion = rule
+    mapping = {}
+    
+    def rename(expr):
+        if is_variable(expr):
+            if expr not in mapping:
+                mapping[expr] = f"{expr}_{counter}"
+            return mapping[expr]
+        elif is_compound(expr):
+            return tuple([expr[0]] + [rename(arg) for arg in expr[1:]])
+        return expr
+
+    new_premises = [rename(p) for p in premises]
+    new_conclusion = rename(conclusion)
+    return new_premises, new_conclusion
+
+def fol_fc_ask(facts, rules, query):
+    """
+    Derives new facts from rules until the query is proven or no new facts can be inferred.
+    Returns the substitution dict proving the query, or None if unprovable.
+    """
+    kb_facts = set(facts)
+    rule_counter = 0
+
+    while True:
+        new_facts = set()
+
+        for rule in rules:
+            rule_counter += 1
+            premises, conclusion = standardize_variables(rule, rule_counter)
+
+            # Find all combinations of known facts matching the number of premises
+            for fact_combo in itertools.product(kb_facts, repeat=len(premises)):
+                theta = {}
+                # Attempt to unify every premise in the rule with the chosen facts
+                for premise, fact in zip(premises, fact_combo):
+                    theta = unify(premise, fact, theta)
+                    if theta is None:
+                        break
+                
+                # If all premises unified cleanly, infer the conclusion
+                if theta is not None:
+                    inferred_fact = subst(theta, conclusion)
+                    if inferred_fact not in kb_facts and inferred_fact not in new_facts:
+                        new_facts.add(inferred_fact)
+                        print(f"Inferred: {inferred_fact}")
+                        
+                        # Check if our newly inferred fact satisfies the query
+                        query_theta = unify(inferred_fact, query, {})
+                        if query_theta is not None:
+                            return query_theta
+
+        # Stop if a full pass generated zero new facts
+        if not new_facts:
+            return None
+            
+        kb_facts.update(new_facts)
+
+# ==========================================
+# 3. Knowledge Base & Query Execution
+# ==========================================
+if __name__ == "__main__":
+    # Initial Known Facts (Atomic Sentences)
+    facts = [
+        ('American', 'West'),
+        ('Enemy', 'Nono', 'America'),
+        ('Owns', 'Nono', 'M1'),
+        ('Missile', 'M1')
+    ]
+
+    # Definite Clauses: ([List of Premises], Conclusion)
+    rules = [
+        # Rule 1: Missiles are weapons -> Missile(x) => Weapon(x)
+        ([('Missile', 'x')], ('Weapon', 'x')),
+        
+        # Rule 2: Enemies of America are hostile -> Enemy(x, America) => Hostile(x)
+        ([('Enemy', 'x', 'America')], ('Hostile', 'x')),
+        
+        # Rule 3: West sold all missiles owned by Nono -> Missile(x) ^ Owns(Nono, x) => Sells(West, x, Nono)
+        ([('Missile', 'x'), ('Owns', 'Nono', 'x')], ('Sells', 'West', 'x', 'Nono')),
+        
+        # Rule 4: Selling weapons to hostile nations is a crime ->
+        # American(x) ^ Weapon(y) ^ Sells(x, y, z) ^ Hostile(z) => Criminal(x)
+        ([('American', 'x'), ('Weapon', 'y'), ('Sells', 'x', 'y', 'z'), ('Hostile', 'z')], ('Criminal', 'x'))
+    ]
+
+    # Query: Is West a criminal?
+    query = ('Criminal', 'West')
+
+    print("Starting Forward Chaining...\n")
+    result = fol_fc_ask(facts, rules, query)
+
+    print("\n--- Final Result ---")
+    if result is not None:
+        print(f"Query {query} is PROVEN! Substitution: {result}")
+    else:
+        print(f"Query {query} could NOT be proven.")
