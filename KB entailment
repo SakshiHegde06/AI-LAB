@@ -1,0 +1,56 @@
+import itertools
+
+# Logical helper functions
+def implies(p, q):
+    return (not p) or q
+
+def biconditional(p, q):
+    return p == q
+
+def tt_entails(kb, alpha, symbols):
+    """
+    Checks if KB entails alpha (KB |= alpha) by evaluating all truth assignments.
+    
+    :param kb: A function taking a model (dict) and returning a bool
+    :param alpha: A function taking a model (dict) and returning a bool
+    :param symbols: List of propositional symbol names (strings)
+    :return: True if KB entails alpha, False otherwise
+    """
+    # Generate all 2^n possible truth assignments for the symbols
+    for values in itertools.product([True, False], repeat=len(symbols)):
+        model = dict(zip(symbols, values))
+        
+        # If KB is true in this model, alpha MUST also be true
+        if kb(model):
+            if not alpha(model):
+                return False
+                
+    return True
+
+# ==========================================
+# Example Usage
+# ==========================================
+if __name__ == "__main__":
+    # Define the propositional symbols
+    symbols = ['P', 'Q', 'R']
+
+    # Define the Knowledge Base (KB):
+    # 1. If P, then Q (P -> Q)
+    # 2. If Q, then R (Q -> R)
+    # 3. P is True
+    def knowledge_base(m):
+        rule_1 = implies(m['P'], m['Q'])
+        rule_2 = implies(m['Q'], m['R'])
+        fact_1 = m['P']
+        return rule_1 and rule_2 and fact_1
+
+    # Query 1: Does KB entail R? (Should be True)
+    def query_1(m):
+        return m['R']
+
+    # Query 2: Does KB entail NOT Q? (Should be False)
+    def query_2(m):
+        return not m['Q']
+
+    print(f"KB entails R:     {tt_entails(knowledge_base, query_1, symbols)}")
+    print(f"KB entails not Q: {tt_entails(knowledge_base, query_2, symbols)}")
