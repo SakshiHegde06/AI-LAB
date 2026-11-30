@@ -1,0 +1,83 @@
+def is_variable(x):
+    """Variables are lowercase strings (e.g., 'x', 'y')."""
+    return isinstance(x, str) and x.islower()
+
+def is_compound(x):
+    """Compound expressions are tuples/lists: (Predicate/Function, arg1, arg2, ...)."""
+    return isinstance(x, (tuple, list)) and len(x) > 0
+
+def unify(x, y, theta=None):
+    """
+    Unifies two FOL expressions x and y given a substitution dictionary theta.
+    Returns an updated substitution dict, or None if unification fails.
+    """
+    if theta is None:
+        theta = {}
+
+    if theta is None:
+        return None
+    elif x == y:
+        return theta
+    elif is_variable(x):
+        return unify_var(x, y, theta)
+    elif is_variable(y):
+        return unify_var(y, x, theta)
+    elif is_compound(x) and is_compound(y):
+        # Operators/Predicates must match, and argument counts must be equal
+        if x[0] != y[0] or len(x) != len(y):
+            return None
+        # Recursively unify the arguments from left to right
+        for arg_x, arg_y in zip(x[1:], y[1:]):
+            theta = unify(arg_x, arg_y, theta)
+            if theta is None:
+                return None
+        return theta
+    else:
+        return None
+
+def unify_var(var, x, theta):
+    """Helper function to unify a variable with an expression x."""
+    if var in theta:
+        return unify(theta[var], x, theta)
+    elif x in theta:
+        return unify(var, theta[x], theta)
+    elif occur_check(var, x, theta):
+        # Prevents infinite loops like unifying x with f(x)
+        return None
+    else:
+        # Create a new dictionary copy to avoid mutating branches
+        new_theta = theta.copy()
+        new_theta[var] = x
+        return new_theta
+
+def occur_check(var, x, theta):
+    """Returns True if variable 'var' occurs anywhere inside expression 'x'."""
+    if var == x:
+        return True
+    elif is_variable(x) and x in theta:
+        return occur_check(var, theta[x], theta)
+    elif is_compound(x):
+        return any(occur_check(var, arg, theta) for arg in x[1:])
+    return False
+
+# ==========================================
+# Example Usage
+# ==========================================
+if __name__ == "__main__":
+    # Example 1: Knows(John, x) and Knows(John, Jane)
+    expr1 = ('Knows', 'John', 'x')
+    expr2 = ('Knows', 'John', 'Jane')
+    print("Example 1:", unify(expr1, expr2))
+    # Output: {'x': 'Jane'}
+
+    # Example 2: Knows(John, x) and Knows(y, Mother(y))
+    expr3 = ('Knows', 'John', 'x')
+    expr4 = ('Knows', 'y', ('Mother', 'y'))
+    print("Example 2:", unify(expr3, expr4))
+    # Output: {'y': 'John', 'x': ('Mother', 'y')}
+
+    # Example 3: Occur check failure -> Knows(x, x) and Knows(y, Mother(y))
+    expr5 = ('Knows', 'x', 'x')
+    expr6 = ('Knows', 'y', ('Mother', 'y'))
+    print("Example 3 (Occur Check):", unify(expr5, expr6))
+    # Output: None
